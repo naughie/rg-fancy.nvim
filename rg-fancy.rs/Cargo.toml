@@ -1,9 +1,9 @@
 [package]
 name = "rg-fancy-rs"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 
 [dependencies]
-nvim-router = { git = "https://github.com/naughie/nvim-router.rs.git", branch = "main", features = ["tokio"] }
+nvim-router = "0.2.1"
 ignore = "0.4"
 grep = "0.3"

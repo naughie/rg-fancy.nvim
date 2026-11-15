@@ -3,9 +3,9 @@ use grep::searcher::{Searcher, Sink, SinkContext, SinkMatch};
 
 use std::path::Path;
 
-fn build_walker<'a>(
+fn build_walker(
     path: &Path,
-    glob: impl Iterator<Item = &'a str>,
+    glob: impl Iterator<Item = impl AsRef<str>>,
 ) -> impl Iterator<Item = Result<ignore::DirEntry, ignore::Error>> {
     use ignore::WalkBuilder;
 
@@ -19,7 +19,7 @@ fn build_walker<'a>(
     let mut overrides = ignore::overrides::OverrideBuilder::new(path);
     overrides.add("!**/.git").ok();
     for glob in glob {
-        overrides.add(glob).ok();
+        overrides.add(glob.as_ref()).ok();
     }
     if let Ok(overrides) = overrides.build() {
         builder.overrides(overrides);
@@ -212,8 +212,10 @@ impl<const CONTEXT_LENGTH: usize> RgResult<CONTEXT_LENGTH> {
     fn append_to_before(&mut self, context: String) {
         let idx = self.before_none_end();
         if idx == 0 {
-            self.before[CONTEXT_LENGTH - 1] = Some(context);
-            self.before.rotate_right(1);
+            if let Some(last) = self.before.last_mut() {
+                *last = Some(context);
+                self.before.rotate_right(1);
+            }
         } else {
             self.before[idx - 1] = Some(context);
         }
@@ -298,8 +300,8 @@ impl<const CONTEXT_LENGTH: usize> RgResults<CONTEXT_LENGTH> {
             }
 
             let clone_from_src = |after: &mut [Option<String>], src: &[String]| {
-                for i in 0..after.len() {
-                    after[i] = Some(src[i].clone());
+                for (dst, src) in after.iter_mut().zip(src) {
+                    *dst = Some(src.clone());
                 }
             };
 
@@ -469,7 +471,9 @@ impl<const CONTEXT_LENGTH: usize> Sink for RgResults<CONTEXT_LENGTH> {
             if last.is_matched() {
                 if last.append_to_after(context.clone()).is_err() {
                     let mut res = RgResult::default();
-                    res.before[CONTEXT_LENGTH - 1] = Some(context);
+                    if let Some(last) = res.before.last_mut() {
+                        *last = Some(context);
+                    }
 
                     self.push(res);
                 } else {
@@ -481,7 +485,9 @@ impl<const CONTEXT_LENGTH: usize> Sink for RgResults<CONTEXT_LENGTH> {
             }
         } else {
             let mut res = RgResult::default();
-            res.before[CONTEXT_LENGTH - 1] = Some(context);
+            if let Some(last) = res.before.last_mut() {
+                *last = Some(context);
+            }
 
             self.push(res);
         }
@@ -490,10 +496,10 @@ impl<const CONTEXT_LENGTH: usize> Sink for RgResults<CONTEXT_LENGTH> {
     }
 }
 
-pub fn search_dir<'a, const CONTEXT_LENGTH: usize>(
+pub fn search_dir<const CONTEXT_LENGTH: usize>(
     dir: &Path,
     pattern: &str,
-    glob: impl Iterator<Item = &'a str>,
+    glob: impl Iterator<Item = impl AsRef<str>>,
 ) -> Option<impl Iterator<Item = Result<(RgResults<CONTEXT_LENGTH>, Option<RgErr>), RgErr>>> {
     struct RgIter<W, const CONTEXT_LENGTH: usize> {
         matcher: RegexMatcher,
