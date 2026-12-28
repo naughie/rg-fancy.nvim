@@ -1,9 +1,0 @@
-[package]
-name = "rg-fancy-rs"
-version = "0.2.0"
-edition = "2024"
-
-[dependencies]
-nvim-router = "0.2.1"
-ignore = "0.4"
-grep = "0.3"

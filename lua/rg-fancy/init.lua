@@ -1,127 +1,83 @@
-local M = {}
+local api = vim.api
+local router = require("nvim-router")
+local ui = require("my-ui")
 
-local ui = require("rg-fancy.ui")
-local hl = require("rg-fancy.highlight")
-local rpc = require("rg-fancy.rpc")
+local M = { fn = {} }
+local rpc
 
-local default_opts = {
-    keymaps = {
-        global = {},
-        results = {},
-        input = {},
-    },
-}
+for _, method in ipairs({
+    "open_results",
+    "close_results",
+    "focus_results",
+    "open_input",
+    "close_input",
+    "focus_input",
+    "clear_input",
+    "open_and_ins_input",
+    "grep",
+    "open_item_current",
+    "goto_prev_item_line",
+    "goto_next_item_line",
+    "goto_first_item_line",
+    "goto_last_item_line",
+    "next_field",
+}) do
+    M.fn[method] = function() rpc.notify(method, api.nvim_get_current_tabpage()) end
+end
 
-local setups = {
-    results = {
-        buf = function(buf) end,
-        win = function(win) end,
-    },
-    input = {
-        buf = function(buf) end,
-        win = function(win) end,
-    },
-}
-
-local open_input_if_empty = true
-
-M.fn = {
-    open_results = function()
-        ui.results.open(setups.results)
-
-        if open_input_if_empty and ui.results.is_empty() then
-            vim.schedule(function()
-                ui.input.open(setups.input)
-                vim.cmd("startinsert!")
-            end)
-        end
-    end,
-    close_results = ui.results.close,
-    focus_results = ui.results.focus,
-
-    open_input = function()
-        ui.input.open(setups.input)
-    end,
-    close_input = ui.input.close,
-    focus_input = ui.input.focus,
-
-    clear_input = ui.input.clear,
-
-    open_and_ins_input = function()
-        ui.input.open(setups.input)
-        vim.cmd("startinsert!")
-    end,
-
-    grep = function()
-        local input = ui.input.get()
-        if not input then return end
-        local cwd = vim.uv.cwd()
-        local results = rpc.call.grep(cwd, input.path, input.pattern, input.glob)
-        if not results or results == vim.NIL then return end
-
-        input.cwd = cwd
-        ui.results.set(results, input)
-    end,
-
-    open_item_current = ui.results.open_item_current,
-    goto_prev_item_line = ui.results.goto_prev_item_line,
-    goto_next_item_line = ui.results.goto_next_item_line,
-    goto_first_item_line = ui.results.goto_first_item_line,
-    goto_last_item_line = ui.results.goto_last_item_line,
-}
-
-local function define_keymaps_wrap(args, default_opts)
-    local opts = vim.tbl_deep_extend("force", vim.deepcopy(default_opts), args[4] or {})
-
-    local rhs = args[3]
-    if type(rhs) == "string" and M.fn[rhs] then
-        vim.keymap.set(args[1], args[2], M.fn[rhs], opts)
+local function on_buffer(role, buf)
+    if role == "input" then
+        vim.keymap.set("i", "<CR>", M.fn.next_field, { buffer = buf, silent = true })
     else
-        vim.keymap.set(args[1], args[2], rhs, opts)
+        api.nvim_create_autocmd("BufWipeout", {
+            buffer = buf,
+            callback = function() rpc.notify("wipeout", buf) end,
+        })
     end
 end
 
-local function update_setup_functions(opts)
-    if opts.keymaps then
-        if opts.keymaps.results then
-            setups.results.buf = function(buf)
-                for _, args in ipairs(opts.keymaps.results) do
-                    define_keymaps_wrap(args, { buffer = buf, silent = true })
-                end
-            end
-        end
+local bind_buffer
+bind_buffer, M.setup_buf = ui.buffer_bindings(M.fn, on_buffer)
 
-        if opts.keymaps.input then
-            setups.input.buf = function(buf)
-                for _, args in ipairs(opts.keymaps.input) do
-                    define_keymaps_wrap(args, { buffer = buf, silent = true })
-                end
-            end
-        end
+function M.define_keymaps(keymaps)
+    if not keymaps then return end
+
+    for _, args in ipairs(keymaps.global or {}) do
+        local opts = vim.tbl_extend("force", { silent = true }, args[4] or {})
+        vim.keymap.set(args[1], args[2], M.fn[args[3]] or args[3], opts)
     end
+
+    bind_buffer("results", keymaps.results)
+    bind_buffer("input", keymaps.input)
 end
 
 function M.setup(opts)
-    if opts.open_input_if_empty ~= nil then
-        open_input_if_empty = opts.open_input_if_empty
+    opts = opts or {}
+    local dir = opts.plugin_dir or vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
+
+    local client, err = router.register({
+        path = dir .. "/rust",
+        handlers = { { ns = opts.rpc_ns or "rg-fancy", handler = "Handler" } },
+        on_start = function()
+            local n = type(opts.context_length) == "number" and math.floor(opts.context_length) or 2
+            rpc.notify("border", ui.border(opts.border))
+            rpc.notify("configure", n, opts.open_input_if_empty ~= false)
+        end,
+    })
+    if not client then
+        vim.notify("rg-fancy: " .. err, vim.log.levels.ERROR)
+        return nil, err
     end
 
-    if opts.keymaps then
-        if opts.keymaps.global then
-            for _, args in ipairs(opts.keymaps.global) do
-                define_keymaps_wrap(args, { silent = true })
-            end
-        end
-    end
-    update_setup_functions(opts)
+    rpc = client
+    require("rg-fancy.highlight").set_highlight_groups(opts.hl)
+    M.define_keymaps(opts.keymaps)
 
-    if opts.border then
-        ui.update_ui_opts({ background = opts.border })
-    end
-
-    hl.set_highlight_groups(opts.hl)
-
-    rpc.register(opts.plugin_dir, opts.rpc_ns, opts.context_length)
+    local group = api.nvim_create_augroup("Naughie_rg-fancy", { clear = true })
+    api.nvim_create_autocmd("TabClosed", {
+        group = group,
+        callback = function() rpc.notify("tabs", api.nvim_list_tabpages()) end,
+    })
 end
 
 return M

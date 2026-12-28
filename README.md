@@ -5,28 +5,26 @@ Rg-fancy is a Neovim plugin to use [ripgrep](https://github.com/BurntSushi/ripgr
 
 # Requirements
 
-- Rust (>= 1.85.0)
+- Neovim 0.13
+- Rust (stable) with Cargo
 
-No [ripgrep](https://github.com/BurntSushi/ripgrep) binary is required since we utilize the [grep crate](https://crates.io/crates/grep) directly.
+No ripgrep binary is required. Rg-fancy uses the [grep-searcher](https://crates.io/crates/grep-searcher) crate directly.
 
 
 # Install
 
-After `nvim-router` detects that all of dependencies, which are specified in `opts.ns` of `nvim-router` itself, are `setup`'d, then it automatically runs `cargo build --release` and spawns a plugin-client process.
+Once all namespaces in `opts.ns` have registered, `nvim-router.nvim` runs `cargo build --profile nvim-router` and starts the RPC process.
 
 The first build may take a long time.
-
-Once spawning you can grep-search.
 
 ## Lazy.nvim
 
 ### Config
 
 ```lua
-{
+return {
     -- Dependencies
-    { "naughie/glocal-states.nvim", lazy = true },
-    { "naughie/my-ui.nvim", lazy = true },
+    { "naughie/my-ui.nvim", lazy = true, opts = {} },
 
     {
         "naughie/nvim-router.nvim",
@@ -34,7 +32,7 @@ Once spawning you can grep-search.
         opts = function(plugin)
             return {
                 plugin_dir = plugin.dir,
-                ns = { "rg-fancy" },
+                ns = { "my-ui", "rg-fancy" },
             }
         end,
     },
@@ -47,9 +45,7 @@ Once spawning you can grep-search.
                 plugin_dir = plugin.dir,
                 rpc_ns = "rg-fancy",
 
-                -- Context length; that is, {context_length} lines before the match and
-                -- {context_length} lines after the match are displayed.
-                -- Default: 2, min: 1, max: 10
+                -- Lines before and after each match (1 to 10, default 2).
                 context_length = 2,
 
                 border = {
@@ -79,13 +75,13 @@ Once spawning you can grep-search.
                         -- Close the window.
                         { 'n', 'q', 'close_results' },
 
-                        -- Open an grep-input window and enter the insert mode.
+                        -- Open a grep-input window and enter the insert mode.
                         { 'n', 'i', 'open_and_ins_input' },
 
                         -- Move to the grep-input window if it already exists.
                         { 'n', '<C-j>', 'focus_input' },
 
-                        -- Open a file:line_nr of the grep result under the cursor line.
+                        -- Open the file at the selected match.
                         { 'n', '<CR>', 'open_item_current' },
 
                         -- Go to the next/previous grep result.
@@ -108,7 +104,7 @@ Once spawning you can grep-search.
                         -- Clear the buffer content.
                         { 'n', 'd', 'clear_input' },
 
-                        -- Execute grep, and show the results in the grep-result window.
+                        -- Start the search and return to the results window.
                         { 'n', '<CR>', 'grep' },
                     },
                 },
